@@ -146,6 +146,15 @@ python set_paths.py --data-root /my/data --ckpt-root /my/checkpoints
 
 ## Data
 
+### Data sources
+
+| Data | Where to get it |
+|---|---|
+| Sentinel-1 SAR (EW GRD, HH/HV) | Google Earth Engine `COPERNICUS/S1_GRD`: https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S1_GRD · Alaska Satellite Facility: https://search.asf.alaska.edu/ · Copernicus Data Space Ecosystem: https://dataspace.copernicus.eu/ |
+| NIC ice charts (SIGRID-3) | NSIDC G10013: https://nsidc.org/data/g10013 · U.S. National Ice Center: https://usicecenter.gov/ |
+| ERA5 reanalysis (single levels) | Copernicus Climate Data Store: https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels |
+| AMSR2 brightness temperatures (L1R) | JAXA G-Portal: https://gportal.jaxa.jp/ |
+
 ### 1. Acquire
 
 Run the notebooks in `download_data/` in order. They all read
