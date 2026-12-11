@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper below."
+title: "CoMILCast: Compositional Multiple-Instance Forecasting"
+authors:
+  - family-names: "Alkaee Taleghan"
+    given-names: "Samira"
+  - family-names: "Koo"
+    given-names: "Younghyun"
+  - family-names: "Barrett"
+    given-names: "Andrew P."
+  - family-names: "Banaei-Kashani"
+    given-names: "Farnoush"
+license: MIT
+preferred-citation:
+  type: conference-paper
+  title: "Compositional Multiple-Instance Forecasting"
+  authors:
+    - family-names: "Alkaee Taleghan"
+      given-names: "Samira"
+    - family-names: "Koo"
+      given-names: "Younghyun"
+    - family-names: "Barrett"
+      given-names: "Andrew P."
+    - family-names: "Banaei-Kashani"
+      given-names: "Farnoush"
+  collection-title: "Proceedings of the AAAI Conference on Artificial Intelligence"
+  year: 2027

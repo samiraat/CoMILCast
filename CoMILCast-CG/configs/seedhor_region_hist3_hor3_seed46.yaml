@@ -1,0 +1,142 @@
+run:
+  mode: train+evaluate
+  checkpoint: null
+  eval_split: test
+  eval_threshold: 0.5
+paths:
+  base_dir: ${DATA_ROOT}/time_series
+  patch_dir: ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+  output_dir: runs/seedhor_region_hist3_hor3_seed46
+  device: cuda:0
+precompute:
+  kind: patch_classifier
+  arch: efficientnet_v2_s
+  weights: ${CKPT_ROOT}/results_patch_classifier_sar/efficientnet_v2_s/encoder.pth
+  in_chans: 3
+  norm: zscore
+filter:
+  agencies:
+  - NIC
+data:
+  drop_bergy: false
+normalization:
+  mode: agency
+modalities:
+  sar:
+    enabled: true
+    channels:
+    - sar_grid_hh
+    - sar_grid_hv
+    - sar_grid_incidenceangle
+  distance_map:
+    enabled: false
+    channels:
+    - distance_map
+  amsr2:
+    enabled: false
+    channels:
+    - btemp_18_7h
+    - btemp_18_7v
+    - btemp_36_5h
+    - btemp_36_5v
+  era5:
+    enabled: false
+    channels:
+    - u10m_rotated
+    - v10m_rotated
+    - t2m
+    - tcwv
+    - tclw
+  latlon:
+    enabled: false
+    channels:
+    - latitude
+    - longitude
+  month:
+    enabled: false
+    channels:
+    - month
+model:
+  mil_mode: flat
+  label_mode: proportion
+  normalize_features: false
+  use_instance_classifier: false
+  backbone_mode: precomputed
+  feat_tag: satcls_efficientnet_v2_s
+  feat_dim: 1280
+  label_history:
+    enabled: true
+    mode: concat
+    hidden_dim: 64
+    dropout: 0.0
+  adapter:
+    enabled: true
+    hidden_dim: 512
+    num_layers: 2
+    dropout: 0.1
+  patch_encoder:
+    backbone: efficientnet_v2_s
+    embed_dim: 128
+    pretrained: false
+    in_chans: null
+    freeze_until: 5
+    chunk_size: 1024
+  mil:
+    patch_agg: topk
+    poly_agg: attention
+    topk: 10
+    attn_hidden: 128
+  temporal:
+    type: lstm
+    num_layers: 2
+    nhead: 4
+    dropout: 0.1
+    time_encoding: none
+  geo_time:
+    enabled: false
+    hidden_dim: 64
+  spatiotemporal:
+    spatial:
+      nhead: 4
+      num_layers: 2
+      dropout: 0.1
+      max_patches: 256
+    temporal:
+      type: lstm
+      num_layers: 2
+      nhead: 4
+      dropout: 0.1
+training:
+  epochs: 100
+  batch_size: 8
+  num_workers: 8
+  scene_cache_size: 0
+  lr: 0.001
+  backbone_lr: 0.0001
+  weight_decay: 0.0001
+  patience: 20
+  mixed_precision: true
+  grad_accum_steps: 1
+  monitor: mae_proportion
+  monitor_mode: auto
+  split_method: region
+  split_policy: load
+  history_len: 3
+  horizon_steps: 3
+  max_gap_days: 40
+  split_seed: 42
+  train_seed: 46
+  train_frac: 0.7
+  val_frac: 0.15
+  test_frac: 0.15
+  split_dir_suffix: hist3_hor3
+loss:
+  proportion_weight: 1.0
+  presence_weight: 1.0
+  presence_threshold: 0.0
+  mil_aux_weight: 0.3
+  use_pos_weight: false
+  use_focal: true
+  focal_gamma: 2.0
+  focal_alpha: 0.25
+  class_weights: none

@@ -1,0 +1,96 @@
+# config_paper.yaml — CoMILCast-ST+Exo reference configuration
+# ===============================================================================================
+# Paper: Methodology › "Conditioning on Exogenous Covariates"; Alg. 2 lines 4
+# and 12.  CoMILCast-ST with the ExoConditioning module added:
+#   * per_step : each INPUT state's bag-level covariates (4 AMSR2 + 5 ERA5) are
+#                encoded and ADDED to every instance of that state BEFORE the
+#                factorized space-time attention (observed past covariates).
+#   * horizon  : the TARGET-time ERA5 covariates FiLM-condition the last-state
+#                instance representations before the readout.
+#     horizon_use: era5 (paper) | amsr2 | all (ablations only)
+# Both terms are zero-initialised, so model.exo_conditioning.enabled=false
+# reproduces CoMILCast-ST exactly.  The separate readout-fusion path
+# (model.context_fusion) stays disabled.
+#
+# context.enabled=true → the loader reads context_NIC_amsr2_era5.npz, written
+# by precompute_context.py (run it once per history/horizon combination).
+#
+# Run:
+#   python precompute_context.py --config config_paper.yaml
+#   python train.py --config config_paper.yaml
+#   python train.py --config config_paper.yaml --smoke 3
+
+paths:
+  patch_dir:  ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+  output_dir: runs/comilcast_st_exo_paper
+  device:     cuda:1            # second GPU so it can A/B against the others in parallel
+  feat_suffix: sar__satcls_efficientnet_v2_s
+
+filter:
+  agencies: [NIC]
+
+data:
+  method:              region
+  presence_threshold:  0.0     # PAPER: >0 = any nonzero ice present
+  with_aux_target:     true
+
+# ── Exogenous context (AMSR2 + ERA5), mean-pooled per scene ─────────────────
+# AMSR2 first (4) then ERA5 (5) → n_context = 9. This layout MUST match
+# model.exo_conditioning.amsr2_dim / era5_dim so the horizon channel selection
+# (ERA5-only by default) lines up.
+context:
+  enabled:  true
+  tag:      amsr2_era5
+  channels: [btemp_18_7h, btemp_18_7v, btemp_36_5h, btemp_36_5v,
+             u10m_rotated, v10m_rotated, t2m, tcwv, tclw]
+
+model:
+  arch:          factorized
+  readout:       class_gated
+  embed_dim:     128
+  n_classes:     7
+  num_layers:    3
+  nhead:         4
+  dropout:       0.1
+  attn_hidden:   128
+  predict_recon: true
+
+  label_history:
+    enabled:    true
+    mode:       concat
+    hidden_dim: 128
+
+  # ── Environment fusion at the class-gated MIL readout: DISABLED ──
+  # (the env-arm pathway — covariates enter via exo_conditioning below instead)
+  context_fusion:
+    enabled:    false
+    n_context:  9
+    hidden_dim: 64
+    mode:       film             # film | add
+    dropout:    0.0
+
+  # ── ERA5/AMSR2 exogenous conditioning (THIS folder's novelty) ──
+  # enabled: false reproduces CoMILCast-ST exactly (zero-init).
+  exo_conditioning:
+    enabled:     true
+    n_context:   9
+    hidden_dim:  64
+    per_step:    true
+    horizon:     true
+    horizon_use: era5            # era5 | amsr2 | all
+    amsr2_dim:   4
+    era5_dim:    5
+    mode:        film            # film | add
+    dropout:     0.0
+
+training:
+  epochs:           100
+  batch_size:       2
+  num_workers:      8
+  lr:               0.0005
+  weight_decay:     0.0001
+  patience:         20
+  grad_accum_steps: 4
+  mixed_precision:  true
+  prop_weight:      1.0
+  aux_weight:       1.0

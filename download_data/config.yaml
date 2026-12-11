@@ -1,0 +1,16 @@
+chart_dir: "${DATA_ROOT}/Ice_chart/"
+supp_dir: "${DATA_ROOT}/Supplement/" 
+chart_date0: "20250512"
+times_dir: "${DATA_ROOT}/TS/" 
+times_date0: "2019-01-01"
+times_date1: "2020-01-01"
+crs: 'EPSG:3413'
+pixel_size: 160
+starti: 0
+target_chart: "NIC"
+radius_pixel: 512
+overwrite: False
+existing: False
+POLARIZATION: 'HH'
+INSTRUMENT_MODE: 'EW'
+PLATFORM: 'A'

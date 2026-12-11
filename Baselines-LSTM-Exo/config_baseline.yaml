@@ -1,0 +1,205 @@
+# config.yaml  —  MIL Sea Ice Forecast
+# =======================================
+
+# ─────────────────────────────────────
+# Paths
+# ─────────────────────────────────────
+paths:
+  # base_dir: root of the NetCDF time-series data (fallback if patch_dir is missing).
+  # With patch_dir set the baseline loads labels from precomputed label.json files
+  # and never touches base_dir directly.
+  base_dir:   ${DATA_ROOT}/time_series
+  # patch_dir MUST be the same patch archive the CoMILCast models use: the
+  # baselines READ the split JSONs written there by
+  #   cd ../CoMILCast-CG && python make_all_splits.py
+  patch_dir:  ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+  output_dir: runs/baseline
+
+# ─────────────────────────────────────
+# Modalities
+# ─────────────────────────────────────
+modalities:
+  sar:
+    enabled:   true
+    channels:  [nersc_sar_primary, nersc_sar_secondary, sar_incidenceangle]
+  amsr2:
+    enabled:   false
+    channels:  [btemp_18_7h, btemp_18_7v, btemp_36_5h, btemp_36_5v]
+    amsr_env_delta:  50.22
+  era5:
+    enabled:   false
+    channels:  [u10m_rotated, v10m_rotated, t2m, tcwv, tclw]
+    era5_delta:  50.22
+
+# ─────────────────────────────────────
+# Normalization
+# ─────────────────────────────────────
+normalization:
+  methods:
+    nersc_sar_primary:    clip_minmax
+    nersc_sar_secondary:  clip_minmax
+    sar_incidenceangle:   clip_minmax
+    btemp_18_7h:          zscore
+    btemp_18_7v:          zscore
+    btemp_36_5h:          zscore
+    btemp_36_5v:          zscore
+    u10m_rotated:         zscore
+    v10m_rotated:         zscore
+    t2m:                  zscore
+    tcwv:                 zscore
+    tclw:                 zscore
+  percentile_clip:  [1, 99]
+
+# ─────────────────────────────────────
+# Data
+# ─────────────────────────────────────
+data:
+  patch_size:       64
+  stride:           32
+  max_patches:      64
+  min_valid_ratio:  0.5
+  min_seq_len:      2
+  val_fraction:     0.2
+
+# ─────────────────────────────────────
+# Baseline  (LSTM label-only model)
+# ─────────────────────────────────────
+# Run with:  python baseline_train.py --config config.yaml
+#
+# Data layout handled automatically:
+#   Nested (current): base_dir/DMI_1302/70_-15/*.nc
+#   Flat   (old):     base_dir/70_-15/*.nc
+#
+# label_mode : controls label format, loss, and metrics
+#   'sa_fraction'  : SA/SB/SC equal weight per polygon → float fractions
+#                    loss=MSE   metrics=MAE, RMSE, R²
+#   'concentration': SA/SB/SC weighted by CA/CB/CC + CT → float fractions
+#                    loss=MSE   metrics=MAE, RMSE, R²
+#   'presence'     : SA/SB/SC → binary 0/1 per class
+#                    loss=BCE   metrics=F1, Precision, Recall
+#
+# horizons   : list of forecast horizons to train and compare
+#              each trains a separate LSTM; a comparison plot is saved
+#              Override on CLI: --horizons 1 3 7   or  --horizon_days 3
+#
+# history_len: LSTM input window — number of past timesteps fed as input
+# min_seq_len: minimum timesteps required to form any training sample
+# val_fraction: fraction of samples held out for validation
+baseline:
+  label_mode:    concentration      # sa_fraction | concentration | presence
+
+  # ALIGNED MODE: each horizon reads its OWN per-horizon split
+  # (splits_..._hist3_hor<k>) and uses that split's baked target — the SAME
+  # samples CoMILCast-ST+Exo is scored on. Main table uses {3,5,7} (hor1 = base split).
+  use_baked_target: true
+  horizons:      [1, 2, 3, 4, 5, 6, 7, 8]  # forecast horizons in CHARTS ahead (steps)
+                            # NOT days. Chart cadence is ~12d for NIC, so
+                            # step 1≈12d, 2≈24d, 3≈36d ahead. Day-based
+                            # horizons finer than the cadence collapse onto
+                            # the same target (identical metrics) — see
+                            # analyze_temporal_coverage.py.
+
+  # max_gap_days: optional guard. Reject any sample whose re-targeted
+  # target is more than this many days after the last input step. Stops a
+  # horizon from silently jumping a large data hole (some regions have
+  # 96–120d gaps). Leave unset/null to disable.
+  max_gap_days:  40
+
+  embed_dim:     128            # LSTM width (input proj + hidden). Matched to the
+                                # CoMILCast-CG temporal width
+                                # (model.embed_dim=128) for a fair baseline — same
+                                # 2-layer LSTM / dropout, only the input representation
+                                # (labels-only vs SAR+labels) differs.
+  num_layers:    2
+  dropout:       0.1
+
+  train_seed:    42             # seed for model init, dropout, data shuffle
+  history_len:   3             # max past timesteps in LSTM input window
+  min_seq_len:   2             # min timesteps needed to build a sample
+  val_fraction:  0.2           # fraction of samples held out for validation
+                               # (only used when no split JSON is found)
+
+  # split_method is intentionally NOT set here.
+  # Both baseline_train.py and train.py read it from training.split_method
+  # below, keeping the two models on the exact same split automatically.
+
+
+# ─────────────────────────────────────
+# Model  (MIL model — used by train.py)
+# ─────────────────────────────────────
+model:
+  embed_dim:    128
+  num_layers:   2
+  nhead:        4
+  dropout:      0.1
+  aggregator:   attention
+  temporal:     transformer
+
+# ─────────────────────────────────────
+# Training  (shared by train.py and baseline_train.py)
+# ─────────────────────────────────────
+training:
+  epochs:        100
+  batch_size:    8
+  lr:            0.001
+  weight_decay:  0.0001
+  patience:      20
+  run:  both
+  split_method:  region     # region | temporal | spatiotemporal
+                            # ← MUST match training.split_method in
+                            #   mil_compositional_TS/config_flat.yaml: the
+                            #   baseline READS the split JSONs that the MIL
+                            #   flat pipeline creates (no self-splitting).
+
+# ─────────────────────────────────────
+# Loss
+# ─────────────────────────────────────
+loss:
+  loss_type:    kl        # kl | mse — regression (concentration) objective for the LSTM
+  class_weights: none     # none | inv_proportion | inv_frequency — per-class weighting (imbalance); LSTM only
+  kl_weight:  1.0
+  l1_weight:  0.5
+
+# ─────────────────────────────────────
+# Weather forcing  (AMSR2 + ERA5)  — LSTM+Exo
+# ─────────────────────────────────────
+# The LSTM+Exo baseline is fed the SAME coarse weather context the CoMILCast-ST+Exo
+# model is forced with.  It is read from the per-polygon context caches written
+# by precompute_context.py (CoMILCast-ST-Exo) and aggregated to a
+# scene vector identically (patch-count-weighted mean).  Precompute once:
+#   cd ../CoMILCast-ST-Exo
+#   python precompute_context.py --config configs/abl_temporal_hist3_hor5_seed42_exo.yaml
+#
+# `channels` / `tag` / `amsr2_dim` / `era5_dim` MUST match the CoMILCast-ST-Exo config
+# so the cache filename (context_<AGENCY>_<tag>.npz) and channel layout line up.
+context:
+  enabled:   true
+  tag:       amsr2_era5
+  amsr2_dim: 4          # first 4 channels are AMSR2 (btemp_*)
+  era5_dim:  5          # next 5 are ERA5 (u10/v10/t2m/tcwv/tclw)
+  channels:  [btemp_18_7h, btemp_18_7v, btemp_36_5h, btemp_36_5v,
+              u10m_rotated, v10m_rotated, t2m, tcwv, tclw]
+
+# Which forcing pathways the LSTM uses — mirrors exo_conditioning in CoMILCast-ST-Exo.
+#   per_step     : concat each input chart's observed weather to that step's
+#                  label vector before the LSTM (weather-forced input sequence).
+#   horizon      : concat the TARGET-time (forecast-gap) weather to the final
+#                  hidden state before the head (exogenous forecast conditioning).
+#   horizon_use  : which channels feed the horizon pathway — 'era5' (default,
+#                  matches CoMILCast-ST+Exo), 'amsr2', or 'all'.
+# Set both false (or context.enabled false) to recover the plain SAR-only LSTM.
+weather:
+  per_step:    true
+  horizon:     true
+  horizon_use: era5
+
+# ─────────────────────────────────────
+# Agency filter
+# ─────────────────────────────────────
+# Controls which AGENCY_LOCATION folders are scanned under base_dir.
+# Must match the folder prefix before the first underscore.
+# e.g. DMI_1302 → agency = DMI
+# Override on CLI:  --agencies DMI NIC
+filter:
+  agencies: [NIC]   # ← MUST match filter.agencies in config_flat.yaml so the
+                    #   baseline finds the same splits_<AGENCIES>_<METHOD>/ folder

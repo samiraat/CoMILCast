@@ -1,0 +1,85 @@
+# config_paper.yaml — CoMILCast-ST reference configuration
+# ===============================================================================================
+# Paper: Methodology › "CoMILCast-ST"; hyper-parameters in Supplementary App. B,
+# Table 5.  The per-cell experiment configs in configs/ differ from this file
+# only in split method, history L, horizon h, seed and output_dir.
+#
+# readout = class_gated: per-class gated attention over the observed instances
+# of the last input state + per-class heads (the same readout as CoMILCast-CG).
+# No exogenous covariates: context.enabled=false and
+# model.context_fusion.enabled=false, so precompute_context.py is not needed.
+#
+# Run:
+#   python train.py --config config_paper.yaml
+#   python train.py --config config_paper.yaml --smoke 3
+
+paths:
+  patch_dir:  ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+  output_dir: runs/comilcast_st_paper
+  device:     cuda:1            # second GPU so it can A/B against the others in parallel
+  feat_suffix: sar__satcls_efficientnet_v2_s
+
+filter:
+  agencies: [NIC]
+
+data:
+  method:              region
+  presence_threshold:  0.0     # PAPER: >0 = any nonzero ice present
+  with_aux_target:     true
+  # ── instance-identity ablation ────────────────────────────────────────────
+  # Deliberately NOT set here: the key is absent → 'off' → instance identity
+  # so this file (and the 60 configs gen_ablation_configs.py derives from it)
+  # stays byte-identical to what every existing run was trained with.  The
+  # abl_reg_* family injects it; see data.py for the semantics.
+  #
+  #   unregister:
+  #     mode: "shuffle"   # "off" (default) | "shuffle" | "roll"
+  #     seed: null        # null → training.train_seed
+  #
+  # NOTE the quotes on "off": unquoted `off` is boolean False in YAML 1.1.
+  # data._norm_unregister_mode() tolerates that, but write it quoted.
+
+# ── Exogenous context (AMSR2 + ERA5): DISABLED for CoMILCast-ST ──────────────
+# Kept for reference/symmetry with the env folder; enabled=false → the loader
+# returns zero context vectors and nothing is read from disk.
+context:
+  enabled:  false
+  tag:      amsr2_era5
+  channels: [btemp_18_7h, btemp_18_7v, btemp_36_5h, btemp_36_5v,
+             u10m_rotated, v10m_rotated, t2m, tcwv, tclw]
+
+model:
+  arch:          factorized
+  readout:       class_gated
+  embed_dim:     128
+  n_classes:     7
+  num_layers:    3
+  nhead:         4
+  dropout:       0.1
+  attn_hidden:   128
+  predict_recon: true
+
+  label_history:
+    enabled:    true
+    mode:       concat
+    hidden_dim: 128
+
+  # ── Environment fusion at the class-gated MIL readout: DISABLED ──
+  context_fusion:
+    enabled:    false
+    n_context:  9
+    hidden_dim: 64
+    mode:       film             # film | add
+    dropout:    0.0
+
+training:
+  epochs:           100
+  batch_size:       2
+  num_workers:      8
+  lr:               0.0005
+  weight_decay:     0.0001
+  patience:         20
+  grad_accum_steps: 4
+  mixed_precision:  true
+  prop_weight:      1.0
+  aux_weight:       1.0

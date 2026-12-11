@@ -1,0 +1,92 @@
+# config.yaml  —  Classical Compositional Forecasting Family
+# ===========================================================
+# VAR / ARIMA on the ALR-transformed sea-ice label series.
+#
+# These models are NON-NEURAL and require NO training pass. They reuse the
+# EXACT same split JSONs, samples and metrics as baseline_compositional_TS,
+# so the numbers drop straight into the existing comparison tables.
+#
+# Run with the comilcast conda env (has statsmodels + torch):
+#   conda run -n comilcast python classical_train.py --config config.yaml
+#   conda run -n comilcast python classical_train.py --config config.yaml --model_type arima
+#
+# Prerequisite (same as the baseline): the split JSONs must already exist in
+# paths.patch_dir. Build them once with:
+#   cd ../mil_compositional_TS && python train.py --config config_flat.yaml --mode make_splits
+
+# ─────────────────────────────────────
+# Paths   (identical to baseline_compositional_TS so the same splits are read)
+# ─────────────────────────────────────
+paths:
+  base_dir:   ${DATA_ROOT}/time_series
+  patch_dir:  ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+  output_dir: runs/classical
+
+# ─────────────────────────────────────
+# Data
+# ─────────────────────────────────────
+data:
+  patch_size:       64
+  stride:           32
+  max_patches:      64
+  min_valid_ratio:  0.5
+  min_seq_len:      2
+  val_fraction:     0.2
+
+# ─────────────────────────────────────
+# Classical compositional forecaster
+# ─────────────────────────────────────
+# model_type :
+#   'var'        : Vector AutoRegression on the multivariate ALR series
+#                  (statsmodels VAR) — captures cross-class dynamics.
+#   'arima'      : independent ARIMA(p,d,q) per ALR coordinate (statsmodels).
+#   'drift'      : random-walk-with-drift extrapolation in ALR space.
+#   'persistence': repeat the last ALR vector (≡ simplex persistence).
+#
+# alr_ref    : index of the compositional class used as the ALR reference
+#              (denominator). 6 = Water — the most reliably-present component.
+# zero_delta : multiplicative zero-replacement floor before the log-ratio.
+# var_order  : VAR lag p (auto-reduced when the window is too short to estimate).
+# arima_order: (p, d, q) for the ARIMA member.
+# trend      : VAR/drift deterministic term — 'c' (const), 'n' (none), 'ct'.
+#
+# NOTE on short windows: history_len is small (default 3), so a full
+# 6-dimensional VAR/ARIMA is over-parameterised. Each forecaster adaptively
+# lowers its order and falls back (order↓ → ALR drift → ALR persistence) on
+# any singular/non-converging fit. metrics.json reports the fallback counts.
+classical:
+  label_mode:   concentration     # concentration (regression) | presence
+
+  model_type:   var               # var | arima | drift | persistence
+  alr_ref:      6                  # Water
+  zero_delta:   0.0001
+  var_order:    1
+  arima_order:  [1, 0, 0]
+  trend:        c
+
+  # ALIGNED MODE: each horizon reads its own per-horizon split
+  # (splits_..._hist3_hor<k>) and uses that split's baked target — identical
+  # samples to the MIL models. max_gap_days is ignored in this mode.
+  use_baked_target: true
+  horizons:     [1, 2, 3, 4, 5, 6, 7, 8]        # forecast horizons in CHARTS ahead (steps)
+  max_gap_days: 40                 # (legacy re-target mode only) reject beyond this gap
+  history_len:  3                  # max past timesteps in the input window
+  min_seq_len:  2
+  train_seed:   42
+
+# ─────────────────────────────────────
+# Training  (only split_method / batch_size are used by the classical models)
+# ─────────────────────────────────────
+training:
+  batch_size:    8
+  split_method:  region            # region | temporal | spatiotemporal
+                                   # ← MUST match the MIL flat config that built
+                                   #   the split JSONs the classical models read.
+
+# ─────────────────────────────────────
+# Agency filter
+# ─────────────────────────────────────
+filter:
+  agencies: [NIC]                  # ← MUST match filter.agencies in the MIL
+                                   #   flat config so the same splits_<AGENCIES>_<METHOD>/
+                                   #   folder is found.

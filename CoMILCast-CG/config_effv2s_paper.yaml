@@ -1,0 +1,218 @@
+# config_effv2s_paper.yaml — CoMILCast-CG reference configuration
+# ================================================================================
+#
+# Paper: Methodology › "CoMILCast-CG"; hyper-parameters in Supplementary App. B,
+# Table 5.  The per-cell experiment configs in configs/ differ from this file
+# only in split method, history L, horizon h, seed and output_dir.
+#
+# The instance features come from a frozen EfficientNet-V2-S SAR patch
+# classifier (${CKPT_ROOT}/results_patch_classifier_sar/efficientnet_v2_s/encoder.pth),
+# run ONCE over every patch by precompute_features.py, which z-scores the SAR
+# channels first (see that script's header).  Features are cached as
+# features_<AGENCY>_<modality>__<backbone>.npz and shared by all three models.
+#
+# Run:
+#   python precompute_features.py --config config_effv2s_paper.yaml
+#   python train.py               --config config_effv2s_paper.yaml
+
+# ── Run mode ────────────────────────────────────────────────────────────────
+run:
+  mode:           train+evaluate
+  checkpoint:     null
+  eval_split:     test
+  eval_threshold: 0.5
+
+paths:
+  base_dir:   ${DATA_ROOT}/time_series
+  # PAPER: the NEW full 2018-2025 (8-year) re-extraction (~18.7k patches), the
+  # canonical dataset for every paper folder.  (The _2022_2025 dir is the older
+  # 7770-patch 2022-2025 set; superseded.)
+  patch_dir:  ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+  output_dir: runs/run_effv2s_paper
+  device:     cuda:0
+
+# ── Backbone swap — read ONLY by precompute_features.py ──────────────────────
+# Builds the encoder, loads the checkpoint, z-scores SAR, caches pooled feats.
+precompute:
+  kind:     patch_classifier   # only supported kind
+  arch:     efficientnet_v2_s           # torchvision arch the encoder.pth was trained as
+  weights:  ${CKPT_ROOT}/results_patch_classifier_sar/efficientnet_v2_s/encoder.pth
+  in_chans: 3                  # the SAR classifier trained on 3 channels (HH,HV,inc)
+  norm:     zscore             # zscore (recommended) | none
+
+# ── Agency filter ────────────────────────────────────────────────────────────
+filter:
+  agencies: [NIC]
+
+# ── Data options ─────────────────────────────────────────────────────────────
+data:
+  # PAPER ct==02 ablation. false → keep bergy/trace-ice scenes (preprocess_codes
+  # resolves CT=02 → 10% ice; this is the MAIN table). true → drop any sample
+  # whose target scene contains a CT==02 polygon (the nobergy ablation row).
+  drop_bergy: false
+
+# ── Normalisation (applied by precompute_features.py before the backbone) ────
+normalization:
+  mode: agency        # agency | global  — MUST match what precompute used
+
+# ── Modalities ───────────────────────────────────────────────────────────────
+# SAR only; everything else disabled.  in_chans is auto-computed from the
+# active channels list (= 3 for these SAR channels) at precompute time.
+modalities:
+  sar:
+    enabled:  true
+    channels: [sar_grid_hh, sar_grid_hv, sar_grid_incidenceangle]
+
+  distance_map:
+    enabled:  false
+    channels: [distance_map]
+
+  amsr2:
+    enabled:  false
+    channels: [btemp_18_7h, btemp_18_7v, btemp_36_5h, btemp_36_5v]
+
+  era5:
+    enabled:  false
+    channels: [u10m_rotated, v10m_rotated, t2m, tcwv, tclw]
+
+  latlon:
+    enabled:  false
+    channels: [latitude, longitude]
+
+  month:
+    enabled:  false
+    channels: [month]
+
+# ── Model ────────────────────────────────────────────────────────────────────
+model:
+  mil_mode:   flat              # flat | hierarchical | spatiotemporal
+  label_mode: proportion        # forecast proportions only (matches cached_stem run)
+
+  normalize_features:      false
+  use_instance_classifier: false
+  backbone_mode:           precomputed   # FROZEN backbone, features cached by
+                                         # precompute_features.py. No backbone
+                                         # compute per step — only the adapter +
+                                         # MIL heads train over the cached embeddings.
+
+  # ── Swapped-backbone feature cache ───────────────────────────────────────────
+  # feat_tag selects this backbone's own feature file
+  # (features_<AGENCY>_<modality>__<backbone>.npz) so it never clobbers the base ImageNet
+  # cache. feat_dim = the encoder's pooled dim (efficientnet_v2_s → 1280). Both MUST match
+  # what precompute_features.py wrote (it warns on mismatch).
+  feat_tag:  satcls_efficientnet_v2_s
+  feat_dim:  1280
+
+  # ── Label-as-history ───────────────────────────────────────────────────────
+  # Feed the OBSERVED scene composition of every INPUT chart into the per-class
+  # temporal encoder. Leakage-free: the target chart is never included.
+  #   enabled: false → identical to the SAR-only base.
+  #   mode: concat   → past labels FUSED with the SAR-derived embeddings.
+  #   mode: only     → labels-only autoregressive baseline (SAR ignored).
+  label_history:
+    enabled:    true
+    mode:       concat
+    hidden_dim: 64              # width of the label encoder's hidden layer
+    dropout:    0.0
+
+  # ── Trainable MLP adapter on the frozen features ───────────────────────────
+  # With the backbone frozen, this is the ONLY thing adapting ImageNet features
+  # to the SAR/sea-ice domain.  enabled=false → original single Linear head.
+  adapter:
+    enabled:    true
+    hidden_dim: 512             # width of the hidden block(s)
+    num_layers: 2               # total Linear layers (>=2 → real MLP)
+    dropout:    0.1
+
+  patch_encoder:
+    backbone:      efficientnet_v2_s     # arch tag (logging + FEAT_DIMS fallback)
+    embed_dim:     128
+    pretrained:    false        # features come from precompute.weights, not ImageNet
+    in_chans:      null         # null = auto from active channels → 3
+    freeze_until:  5            # irrelevant in precomputed mode (backbone unused)
+    chunk_size:    1024         # irrelevant in precomputed mode
+
+  mil:
+    patch_agg:   topk
+    poly_agg:    attention
+    topk:        10
+    attn_hidden: 128
+
+  temporal:
+    type:       lstm
+    num_layers: 2
+    nhead:      4
+    dropout:    0.1
+    # PAPER irregular-time ablation: none | sinusoid | time2vec.
+    #   none      → main table (LSTM ignores chart spacing; historical default).
+    #   sinusoid  → TimeDeltaPE on real day-deltas before the temporal encoder.
+    #   time2vec  → learnable Time2Vec on day-deltas (recommended ablation).
+    time_encoding: none
+
+  # ── Geo/time conditioning (PAPER ablation — opt-in, default OFF) ────────────
+  # Concatenate a smooth lat/lon/doy 5-vector into the forecast head via a
+  # zero-init additive conditioner (identity when off → main table unchanged).
+  # NOT leakage: location + target date are known at inference.
+  geo_time:
+    enabled:    false
+    hidden_dim: 64
+
+  spatiotemporal:
+    spatial:
+      nhead:       4
+      num_layers:  2
+      dropout:     0.1
+      max_patches: 256
+    temporal:
+      type:        lstm
+      num_layers:  2
+      nhead:       4
+      dropout:     0.1
+
+# ── Training ─────────────────────────────────────────────────────────────────
+training:
+  epochs:       100
+  # No backbone compute per step (features are precomputed), so we can afford a
+  # real batch instead of batch_size=1 + grad accumulation.  Cost is dominated
+  # by loading cached feature vectors (4 KB/patch fp16) and the cheap MLP head.
+  batch_size:   8
+  num_workers:  8
+  scene_cache_size: 0           # precomputed features load fast; LRU not needed
+  lr:           0.001
+  backbone_lr:  0.0001          # inert (backbone frozen / unused)
+  weight_decay: 0.0001
+  patience:     20
+
+  mixed_precision: true
+  grad_accum_steps: 1           # real batch_size=8, no accumulation needed
+
+  monitor:      mae_proportion
+  monitor_mode: auto
+
+  split_method: region
+  split_policy: load            # Reuse the SAME splits as the base labelhist run
+                                # (splits_NIC_region/ on disk) so backbones are
+                                # directly comparable. auto = build if missing.
+
+  # ── Temporal window (chart counts, not days) ──────────────────────────────
+  history_len:   3
+  horizon_steps: 1
+  max_gap_days:  40
+
+  split_seed:   42
+  train_seed:   42
+  train_frac:   0.70
+  val_frac:     0.15
+  test_frac:    0.15
+
+# ── Loss ─────────────────────────────────────────────────────────────────────
+loss:
+  proportion_weight: 1.0
+  presence_weight:   1.0
+  presence_threshold: 0.0   # PAPER: >0 = any nonzero ice is "present" (see data.py)
+  mil_aux_weight:  0.3
+  use_pos_weight:  false
+  use_focal:       true
+  focal_gamma:     2.0
+  focal_alpha:     0.25
+  class_weights:   none    # none | inv_proportion | inv_frequency — per-class KL weighting (imbalance)

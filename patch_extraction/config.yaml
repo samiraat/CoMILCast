@@ -1,0 +1,127 @@
+# config.yaml  —  MIL Sea Ice  |  Patch Extraction Only
+# ==================================================================
+# Run:  python patch_extraction.py --config config.yaml
+# ==================================================================
+
+# ─────────────────────────────────────────────────────────────────
+# Paths
+#
+# Expected input layout:
+#   <base_dir>/
+#     <AGENCY>_<LOCATION_ID>/    e.g.  NIC_10013/   DMI_1301/   CIS_2208/
+#       <region>/                e.g.  70_-15/   73_-135/
+#         *.nc
+#
+# The agency name is everything before the first underscore.
+# The location ID is everything after the first underscore.
+#
+# Output layout mirrors the parsed structure:
+#   <patch_dir>/
+#     <agency>/                  e.g.  NIC/
+#       <location>/              e.g.  10013/
+#         <region>/              e.g.  70_-15/
+#           channel_stats.json   (per-region min/max stats)
+#           <scene_stem>/
+#             scene_aggregate.json
+#             <poly_id>/
+#               patches.npz
+#               label.json
+#     channel_stats.json         (global min/max stats)
+# ─────────────────────────────────────────────────────────────────
+paths:
+  base_dir:   ${DATA_ROOT}/TS/NetCDF
+  patch_dir:  ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+
+# ─────────────────────────────────────────────────────────────────
+# Agency filter
+#
+# List the ice-chart agencies you want to process.
+# The agency name is matched against the prefix before the first '_'
+# in each top-level folder name, case-insensitively.
+#
+#
+# Set to null (or remove the key) to process ALL agencies.
+#
+# Override on the CLI:
+#   python patch_extraction.py --config config.yaml --agencies DMI NIC
+# ─────────────────────────────────────────────────────────────────
+filter:
+  agencies: [ NIC]
+
+# ─────────────────────────────────────────────────────────────────
+# Modalities
+# Channel names must exactly match variable names in the .nc files,
+# except for `month`, which is derived from the filename (no .nc var).
+# Run  ncdump -h <file.nc>  to list available variables.
+#
+# These names are confirmed against the NetCDF files written by
+# `download_data/` under
+#   ${DATA_ROOT}/TS/NetCDF/<AGENCY>_<LOC>/<region>/*.nc
+# (sar_grid_*, latitude/longitude, no distance_map).
+#
+# Channel order in the saved patches is the order below:
+#   1. sar          (3 ch)  sar_grid_hh, sar_grid_hv, sar_grid_incidenceangle
+#   2. distance_map (DISABLED — variable not present in these .nc files)
+#   3. amsr2        (4 ch)  18.7H/V, 36.5H/V brightness temps     (256x256, upsampled)
+#   4. era5         (5 ch)  u10m_rot, v10m_rot, t2m, tcwv, tclw   (256x256, upsampled)
+#   5. latlon       (2 ch)  latitude, longitude                   (already at SAR shape)
+#   6. month        (1 ch)  derived: (month - 6.5) / 3.5  → broadcast to (H, W)
+# Total: 15 channels.
+# ─────────────────────────────────────────────────────────────────
+modalities:
+  sar:
+    enabled:  true
+    channels: [sar_grid_hh, sar_grid_hv, sar_grid_incidenceangle]
+
+  distance_map:
+    enabled:  false
+    # NOTE: `distance_map` is NOT present in the NetCDF files written by
+    # `download_data/`. Disabled here so the channel is omitted entirely
+    # instead of being filled with zeros. If/when the variable becomes
+    # available in future files, flip `enabled` to true and the block
+    # below will load it automatically.
+    channels: [distance_map]
+
+  amsr2:
+    enabled:  true
+    channels: [btemp_18_7h, btemp_18_7v, btemp_36_5h, btemp_36_5v]
+
+  era5:
+    enabled:  true
+    channels: [u10m_rotated, v10m_rotated, t2m, tcwv, tclw]
+
+  latlon:
+    enabled:  true
+    channels: [latitude, longitude]    # NOT sar_latitude/sar_longitude — those don't exist here
+
+  month:
+    enabled:  true
+    # No `channels` key — month is derived from the filename
+    # via parse_datetime_from_filename and encoded as
+    #   (month - 6.5) / 3.5      (range ≈ [-1.57, +1.57])
+    # then broadcast to a constant (H, W) channel.
+
+# ─────────────────────────────────────────────────────────────────
+# Patch extraction
+# ─────────────────────────────────────────────────────────────────
+extraction:
+  patch_size: 64
+  stride:     64
+
+  # Integer factor to downsample the FULL scene BEFORE patch extraction.
+  # 1 = no downsample (default). 5 = 5x5 block -> 1 pixel.
+  #
+  # How each layer is downsampled:
+  #   * channels   (continuous) -> avg_pool2d  (anti-aliased)
+  #   * poly_mask  (categorical)-> center pixel of each block
+  #   * valid_mask (boolean)    -> majority vote (>50% of source pixels valid)
+  #
+  # With patch_size=64 and downsample=3, each saved patch covers a
+  # 64*3 = 192 pixel region of the original SAR grid.
+  downsample: 1
+
+  # Fraction of a patch that must have BOTH SAR finite AND ice-chart assigned.
+  min_valid_ratio: 0.6
+
+  # poly_type column: W = water polygon, I = ice polygon
+  water_poly_type_col: poly_type

@@ -1,0 +1,13 @@
+# Model training / evaluation.  Minimum versions; the paper was run with the
+# versions in brackets (Python 3.10.19, CUDA 12.8).
+torch>=2.1          # [2.9.1+cu128]
+torchvision>=0.16   # [0.24.1+cu128]
+numpy>=1.24         # [2.2.6]
+scipy>=1.10         # [1.15.3]
+PyYAML>=6.0         # [6.0.3]
+tqdm>=4.65          # [4.67.1]
+matplotlib>=3.7     # [3.10.8]
+
+# Baselines only
+statsmodels>=0.14            # [0.14.6]  ALR-drift / VAR / ARIMA
+chronos-forecasting>=2.0     # [2.3.1]   Chronos-2 zero-shot row

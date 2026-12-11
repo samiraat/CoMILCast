@@ -1,0 +1,72 @@
+paths:
+  patch_dir: ${DATA_ROOT}/patch_extraction/outputs/patches_64_multimodal_downsample_1
+  output_dir: runs/abl_temporal_hist1_hor3_seed44_exo
+  device: cuda:0
+  feat_suffix: sar__satcls_efficientnet_v2_s
+filter:
+  agencies:
+  - NIC
+data:
+  method: temporal
+  presence_threshold: 0.0
+  with_aux_target: true
+  split_dir_suffix: hist1_hor3
+context:
+  enabled: true
+  tag: amsr2_era5
+  channels:
+  - btemp_18_7h
+  - btemp_18_7v
+  - btemp_36_5h
+  - btemp_36_5v
+  - u10m_rotated
+  - v10m_rotated
+  - t2m
+  - tcwv
+  - tclw
+model:
+  arch: factorized
+  readout: class_gated
+  embed_dim: 128
+  n_classes: 7
+  num_layers: 3
+  nhead: 4
+  dropout: 0.1
+  attn_hidden: 128
+  predict_recon: true
+  label_history:
+    enabled: true
+    mode: concat
+    hidden_dim: 128
+  context_fusion:
+    enabled: false
+    n_context: 9
+    hidden_dim: 64
+    mode: film
+    dropout: 0.0
+  exo_conditioning:
+    enabled: true
+    n_context: 9
+    hidden_dim: 64
+    per_step: true
+    horizon: true
+    horizon_use: era5
+    amsr2_dim: 4
+    era5_dim: 5
+    mode: film
+    dropout: 0.0
+  time_delta:
+    enabled: false
+    nominal_gap_days: 12.0
+training:
+  epochs: 100
+  batch_size: 2
+  num_workers: 8
+  lr: 0.0005
+  weight_decay: 0.0001
+  patience: 20
+  grad_accum_steps: 4
+  mixed_precision: true
+  prop_weight: 1.0
+  aux_weight: 0.0
+  train_seed: 44
