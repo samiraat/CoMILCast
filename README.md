@@ -34,6 +34,7 @@ the 7-class ice-type composition from U.S. National Ice Center charts.
 ```
 .
 ├── README.md
+├── PAPER_TABLES.md               which configs produce each paper table
 ├── LICENSE
 ├── CITATION.cff
 ├── requirements.txt
@@ -239,15 +240,8 @@ keep `revin: true`, so pass those flags if you run either model by hand.
 
 ### Paper tables and the configs that produce them
 
-| Paper result | CoMILCast-CG | CoMILCast-ST | CoMILCast-ST+Exo |
-|---|---|---|---|
-| Table 1 (L=3, h∈{3,5,7}, both splits) | `seedhor_{region,temporal}_hist3_hor{3,5,7}` | `abl_{region,temporal}_hist3_hor{3,5,7}` | `abl_{region,temporal}_hist3_hor{3,5,7}_exo` |
-| Table 2 (temporal horizon sweep, h = 1…8) | `main_temporal` (h=1), `seedhor_temporal_hist3_hor{2..8}` | `abl_temporal_hist3_hor{1..8}` | `abl_main_temporal` (h=1), `abl_temporal_hist3_hor{2..8}` |
-| Table 3, attention ablation | — | `abl_arch_divided_temporal_hist3_hor5` | — |
-| Table 3, exogenous ablations | — | — | `abl_exoabl_{pathway_horizon,pathway_perstep,source_era5}_temporal_hist3_hor5` |
-| App. E, Table 9 (per-class MAE) | the Table 1 temporal runs (`per_class_mae` in `results.json`) | same | same |
-| App. F, Table 10 (history length, h = 3) | not included | `abl_temporal_hist{1,2,3,4,5}_hor3` | `abl_temporal_hist{1,2,3,4}_hor3` |
-| Tables 1–2, baseline rows | `Baselines/run_all_baselines.sh` (persistence, climatology, ALR-drift, LSTM, DLinear, PatchTST, DeepAR, DUET, Chronos-2); `Baselines-LSTM-Exo/run_lstm_exo.sh` (LSTM+Exo) | | |
+See [PAPER_TABLES.md](PAPER_TABLES.md) for which configs and scripts produce
+each table of the paper.
 
 ## Computing infrastructure
 
@@ -280,7 +274,7 @@ the parameter counts without any data by building the models from their configs.
 
 ## Hyperparameters
 
-### Final settings (App. B, Table 5)
+### Final settings
 
 The shipped configs contain exactly these values.
 
@@ -324,7 +318,7 @@ The shipped configs contain exactly these values.
 | Learning rate | 5e-4, constant |
 | Batch size | 2 × gradient accumulation 4 (effective 8) |
 
-**Label-only LSTM baseline** (Table 5): 2-layer LSTM, hidden 128, learning rate
+**Label-only LSTM baseline**: 2-layer LSTM, hidden 128, learning rate
 1e-3, batch 8, KL loss. The other baselines use the settings in
 `Baselines/config_baseline.yaml` (for example DLinear kernel 3; PatchTST
 patch 2, stride 1, d_model 64, 4 heads; DUET 4 experts, top-2, d_model 64; DeepAR
@@ -342,7 +336,7 @@ Chronos-2 have no trained parameters.
 
 ### Search ranges and selection criterion
 
-**Optimisation hyperparameters (CoMILCast-ST, App. B, Table 6).** We varied five
+**Optimisation hyperparameters (CoMILCast-ST).** We varied five
 hyperparameters one at a time around the default configuration: temporal split,
 L = 3, h = 5, seed 42. That is 10 non-default runs in total. Selection used
 **validation MAE**. Test MAE is reported for transparency and was not used.
@@ -361,7 +355,7 @@ between seeds. D = 256 and four layers have slightly lower validation MAE, but
 they are among the worst on test. The defaults were kept.
 
 The paper reports this sweep for CoMILCast-ST. CoMILCast-CG uses the defaults
-in Table 5.
+listed above.
 
 **Design choices** (each studied with the five training seeds unless noted):
 
@@ -375,16 +369,6 @@ in Table 5.
 | ST attention | factorized temporal–row–column, divided, spatial-only, temporal-only | The factorized design is the best accuracy for its cost. | Table 3 |
 | ST+Exo conditioning | per-step + horizon, horizon only, per-step only, ERA5-only source | Per-step + horizon kept. | Table 3 |
 | Sparse-output threshold ε | ε swept on validation (App. G, Figure 1) | Chosen so the predicted support matches the validation mean of 2.55 classes: ε = 0.025 (CG), 0.03 (ST). Applied after training. | Table 4, App. G |
-
-## Not included in this repository
-
-- **Backbone training code.** `encoder.pth`, the EfficientNet-V2-S SAR patch
-  classifier, is an input artifact.
-- **Configs for some ablations and sweeps:** the CG loss and pooling ablations,
-  ST spatial-only/temporal-only attention, the CG history-length sweep, the
-  SAR-backbone study, the sparse-output threshold evaluation and entmax runs
-  (Table 4), and the hyperparameter sweep runs.
-- **Analysis and plotting scripts**, plus the scripts that aggregate seeds.
 
 ## Citation
 
